@@ -28,6 +28,10 @@
 
   .grid{display:grid;grid-template-columns:326px 1fr;gap:22px;align-items:start}
   @media (max-width:900px){.grid{grid-template-columns:1fr}}
+  /* grid 子項目預設 min-width:auto，會被裡面最寬的東西（th/td 是 nowrap 的表格）撐開整欄，
+     手機上整頁就能左右滑——2026-12-07 實測 430px 寬時頁面被撐到 621px（部署中的版本就是這樣）。
+     設 0 之後欄寬回到螢幕寬，表格改在 #bias／#strat／.tablescroll 自己的 overflow 裡捲動。 */
+  .grid > *{min-width:0}
 
   .panel{background:var(--panel);border:1px solid var(--rule);border-radius:3px;padding:16px}
   .panel + .panel{margin-top:16px}
@@ -386,6 +390,9 @@
             <option value="3" selected>3 天</option>
             <option value="7">7 天</option>
             <option value="14">14 天</option>
+            <!-- 30 天是為了「時段剖面」：14 天裡只有 4 個週末日，假日那條線永遠是證據薄弱；
+                 30 天才有約 8 個，過得了 7 天的門檻。只有 repo 有歷史檔的裝置拿得到這麼長。 -->
+            <option value="30">30 天</option>
           </select>
         </label>
         <label class="field">
@@ -463,6 +470,23 @@
       </section>
 
       <section class="panel">
+        <p class="panel-title">時段剖面 <span class="count" id="profileMeta">平日 vs 假日 · 95% CI</span></p>
+        <div id="profile"><p class="hint" style="margin:0">尚無資料。</p></div>
+        <p class="hint">
+          每條線＝各天「該小時的小時平均」再對天數取平均；陰影＝95% 信賴區間，
+          以<strong>「連續幾個日曆日」為一塊</strong>重抽 2,000 次（moving-block bootstrap，
+          塊長＝天數的立方根取整，30 天時是 3 天；百分位法、固定亂數種子，同一份資料每次重畫結果相同）。
+          整塊重抽保留了同一天各小時之間、以及相鄰幾天之間的相關，
+          <strong>有效樣本數是天數，不是小時數或分鐘數</strong>。
+          <strong>這個區間仍然偏窄</strong>：以 13580653094 實測的日平均自相關（lag-1 約 0.47）模擬，
+          名目 95% 的區間在 30 天時實際約涵蓋 8 成、90 天約 87%（舊的 ±1.96·SD/√n 只有 2 成上下）。
+          少於 3 天不估區間、只畫平均；少於 7 天標示證據薄弱。
+          灰底＝尖峰（台灣時間 07–09、17–19 時）。假日只認週六日，<strong>未納入國定假日與補班日</strong>。
+          缺的小時就斷線，不內插。
+        </p>
+      </section>
+
+      <section class="panel">
         <p class="panel-title">小時統計 <span class="count" id="tableMeta">依測站 × 小時</span></p>
         <div class="tablescroll"><table id="statTable"><tbody><tr><td class="hint" style="border:none">尚無資料。</td></tr></tbody></table></div>
         <p class="hint">
@@ -520,7 +544,7 @@
       <li><strong>分頁</strong>：SensorThings API 單頁上限 100 筆。本頁先以 <code>$count=true</code> 取總筆數再用 <code>$skip</code> 併發取回（上限 4）；若伺服器未回 <code>@iot.count</code>，改為逐頁跟隨 <code>@iot.nextLink</code>。單頁失敗會自動重試（僅對 429／5xx），仍失敗則計數並在狀態列標示「資料不完整」——不會靜默略過。</li>
       <li><strong>兩個來源的可比性</strong>：國家測站是法規等級儀器（β 射線／震盪天平等）並經品保程序，微型感測器多為光散射法，靈敏度與準確度不同，環境部明示微型感測器數據不宜直接比對空氣品質標準，只適合觀察<strong>相對趨勢與時間 pattern</strong>；高濕度下光散射法對 PM2.5 常有正偏誤。兩者疊圖的用途是看差異的方向與時間結構，不是校正，也不可逐點相減。</li>
       <li><strong>缺值</strong>：不內插、不填補。中斷處直接斷線（斷線門檻＝該序列取樣間隔中位數的 2.5 倍，微型感測器至少 20 分鐘）。小時有效筆數不足（門檻＝<code>min(5, ceil(每小時應有筆數 × 0.6))</code>，隨該序列實際取樣頻率調整）標記為低樣本（半透明）；小時值序列本來每小時就只有 1 筆，不套用此標記。</li>
-      <li><strong>分層與兩測點差異</strong>：分層統計與兩測點差異一律以<strong>小時平均</strong>為單位（兩個來源時間解析度不同，先降頻成小時才可比），<code>n</code> 是有效小時數；有效筆數不足的小時整格排除，不以任何方式補值。尖峰定義為台灣時間 07–09 與 17–19 時；假日只認週六日，<strong>未納入國定假日與補班日</strong>。Bland–Altman 只描述兩組數值的一致程度，不判定何者正確。<strong>兩台不在同一個位置，差值不是儀器偏差（bias），不得回頭用來校正原始曲線</strong>；面板內另有尚未修完的方法學限制說明。濕度分層使用該微型感測器自身的 RH。</li>
+      <li><strong>分層與兩測點差異</strong>：分層統計與兩測點差異一律以<strong>小時平均</strong>為單位（兩個來源時間解析度不同，先降頻成小時才可比），<code>n</code> 是有效小時數；有效筆數不足的小時整格排除，不以任何方式補值。尖峰定義為台灣時間 07–09 與 17–19 時；假日只認週六日，<strong>未納入國定假日與補班日</strong>。「時段剖面」與兩測點差異的平均差值、逐時差值曲線，95% CI 一律用<strong>以連續日曆日為塊的 moving-block bootstrap</strong>（塊長＝天數的立方根取整，重抽 2,000 次、百分位法、固定亂數種子）：逐時濃度自相關強，有效獨立樣本接近天數而不是小時數。相鄰日之間的天氣持續性只部分處理——以實測日平均自相關（約 0.47）模擬，名目 95% 的區間 30 天約涵蓋 8 成、90 天約 87%，仍然偏窄。分層統計表的 <code>n</code> 仍是小時數、沒有附 CI。Bland–Altman 只描述兩組數值的一致程度，不判定何者正確。<strong>兩台不在同一個位置，差值不是儀器偏差（bias），不得回頭用來校正原始曲線</strong>；面板內另有尚未修完的方法學限制說明。濕度分層使用該微型感測器自身的 RH。</li>
       <li><strong>頁面版本</strong>：<code id="buildTag"></code>（回報問題時附上這串，可確認你看到的是不是最新版；手機請長按重新整理或清除快取以取得新版）。</li>
       <li><strong>用途</strong>：個人資料探索工具，非法規依據。若要引用於論文或正式報告，應改用國家測站經品保程序後的數據，並註明資料擷取日期。</li>
     </ol>
@@ -545,7 +569,7 @@ const MAX_STATIONS  = 3;
 const CONCURRENCY   = 4;      // 同時對來源站的請求數上限
 const MAX_PAGES     = 200;    // 單一序列的分頁上限，避免失控迴圈
 const PAGE_SIZE     = 100;    // 伺服器單頁上限
-const BUILD         = "2026-09-06a";   // 版本標記，診斷輸出與頁尾都會顯示，用來確認是否讀到新版
+const BUILD         = "2026-12-07a";   // 版本標記，診斷輸出與頁尾都會顯示，用來確認是否讀到新版
 
 /* 環境部開放資料的欄位 → 本頁的測項名稱。PM2.5 用同一個名稱，才能跟微型感測器疊在同一張圖。
    實測欄位：aqx_p_488 用 windspeed／datacreationdate，aqx_p_432 用 wind_speed／publishtime。 */
@@ -1757,11 +1781,20 @@ function updateLoadHint(){
       reqs += Math.max(1, Math.ceil(perDay*days / PAGE_SIZE));
     });
   });
-  const short = picked.filter(s => s.range && (s.range.newest - s.range.oldest) < days*864e5*0.8);
+  /* repo 裡已經有歷史檔的裝置，API 保留期短不是問題——載入時會由歷史檔補上。
+     原本對它們也警告「只保留 4 小時，更早的要走 history.colife.org.tw 批次下載」，
+     兩個都錯：有歷史檔的根本不缺；而那個站自 2026-08-31 起已不再產出日檔。
+     manifest 還沒讀過就先在背景讀，讀到之後再更新一次提示。 */
+  if (histManifest === undefined) loadHistManifest().then(m => { if (m) updateLoadHint(); });
+  const inRepo = s => s.src === "iot" && histManifest && histManifest.devices && histManifest.devices[s.stationID];
+  const short = picked.filter(s => s.range && !inRepo(s) && (s.range.newest - s.range.oldest) < days*864e5*0.8);
   const shortTxt = short.length
     ? `<br><strong style="color:var(--warn)">注意：${short.map(s => `「${escHtml(stationLabel(s))}」只保留 ${
-        escHtml(fmtSpan(s.range.newest - s.range.oldest))}`).join("、")}的資料，選 ${days} 天也只會拿到這麼多；` +
-      `更早的要走 <a href="https://history.colife.org.tw" target="_blank" rel="noopener">history.colife.org.tw</a> 批次下載。</strong>`
+        escHtml(fmtSpan(s.range.newest - s.range.oldest))}`).join("、")}的資料，選 ${days} 天也只會拿到這麼多。</strong>` +
+      (short.some(s => s.src === "iot")
+        ? `微型感測器要有更長的資料，得把編號加進 <code>.github/workflows/api-append.yml</code> 的 <code>DEVICES</code>，` +
+          `從加入那一刻起累積（過去的補不回來）。`
+        : "")
     : "";
   $("loadHint").innerHTML = (series
     ? `預計 ${series} 條序列、約 ${reqs} 次請求（併發上限 ${CONCURRENCY}）。序列多或天數長會比較久。`
@@ -2168,7 +2201,7 @@ async function loadObservations(){
 /* ===================== 繪圖 ===================== */
 
 function render(){ viewCache = null; renderViewBtns();
-  renderKey(); renderCards(); renderCharts(); renderProv(); renderRaster(); renderTable();
+  renderKey(); renderCards(); renderCharts(); renderProv(); renderRaster(); renderProfile(); renderTable();
   renderStrat(); renderBias(); }
 
 /* 檢視區間：只縮小「畫出來與統計的範圍」，不重新抓資料。
@@ -2343,6 +2376,23 @@ function niceCeil(x){
   return (NICE_STEPS.find(s2 => m <= s2 + 1e-9) || 10) * e;
 }
 
+/* y 軸刻度：取 1／2／2.5／5 × 10^k 的步長，刻度落在步長的整數倍上。
+   原本是把 [0, 上限] 均分四等份——上限 15 時刻度變成 3.8／7.5／11.3，讀不出數字。
+   回傳 [{v, txt}]；txt 的小數位跟著步長走（步長 2.5 → 一位小數）。 */
+function niceTicks(lo, hi, target){
+  const span = hi - lo;
+  if (!(span > 0)) return [{v: lo, txt: lo.toFixed(1)}];
+  const raw = span/(target || 4), e = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = ([1, 2, 2.5, 5, 10].find(m => raw <= m*e + 1e-12) || 10)*e;
+  const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) + (Math.abs(step/e - 2.5) < 1e-9 ? 1 : 0);
+  const out = [];
+  for (let v = Math.ceil(lo/step - 1e-9)*step; v <= hi + step*1e-6; v += step){
+    const r = Math.abs(v) < step*1e-9 ? 0 : v;           // 避免 -0.0
+    out.push({v: r, txt: r.toFixed(dec)});
+  }
+  return out;
+}
+
 /* 取極值不要用 Math.max(...陣列)：展開是把每個元素當成一個引數，
    陣列一大就丟 RangeError（本機實測 20 萬個就爆）。
    3 站 × 14 天 × 每分鐘 ≈ 6 萬點已經逼近引擎上限，而且上限是引擎相依的。 */
@@ -2414,10 +2464,10 @@ function drawChart(svg, ro, series, t0, t1, H, geom){
   const Y = v  => H - MB - v/vMax*(H-MT-MB);
 
   let out = "";
-  for (let i = 0; i <= 4; i++){
-    const v = vMax*i/4, y = Y(v);
+  for (const t of niceTicks(0, vMax)){
+    const y = Y(t.v);
     out += `<line class="gridline" x1="${ML}" x2="${W-MR}" y1="${y}" y2="${y}"/>`;
-    out += `<text class="axis-lbl" x="${ML-6}" y="${y+3}" text-anchor="end">${v >= 10 ? v.toFixed(0) : v.toFixed(1)}</text>`;
+    out += `<text class="axis-lbl" x="${ML-6}" y="${y+3}" text-anchor="end">${t.txt}</text>`;
   }
 
   const spanD = (t1-t0)/864e5;
@@ -2652,6 +2702,267 @@ function hourInfo(hk){
   return {hour:h, weekend: wd === 0 || wd === 6, peak: (h >= 7 && h < 10) || (h >= 17 && h < 20)};
 }
 
+/* ===================== moving-block bootstrap（以連續日曆日為塊） =====================
+
+   為什麼是「日」：逐時濃度的自相關很強——同一天的 24 個小時會一起漲跌。
+   把小時當獨立樣本，CI 一定過窄（`mean ± 1.96·SD/√n` 的 n 被灌了 24 倍）。
+   重抽「整天」保留日內的相關結構，有效樣本數回到天數。
+   對照：openair 的 timeVariation 是 n ≥ 1000 用 t 區間、否則 iid bootstrap，
+   兩者都沒處理自相關（2026-10 讀它的 R/bootMeans.R 原始碼確認）。
+
+   **相鄰幾天之間的天氣持續性**（鋒面、滯留高壓會連續好幾天）只重抽單日處理不到。
+   2026-12-07 用 repo 裡 13580653094 的實測資料量到：日平均 PM2.5 的 lag-1 自相關 0.47、
+   lag-2 0.16。模擬顯示在 φ≈0.5 下，單日為塊的名目 95% 區間 30 天只涵蓋約 72%。
+   所以改用 **moving-block bootstrap**：以「連續 L 個日曆日」為一塊，
+   L＝區間日曆天數的立方根取整（30 天→3、90 天→4，Künsch 1989 的常用規則）。
+   同一組模擬裡 30 天提高到約 80%、90 天約 86%——**仍然偏窄，UI 上要講數字，不能只說「略窄」**。
+   代價是天與天真正獨立時覆蓋率少幾個百分點（30 天約 91%→86%）。
+
+   平日／假日分開估時，塊仍是在「整段日曆」上切的連續日子，每次重抽再各自算平日
+   和假日的平均——這樣週末與前後平日之間的天氣持續性也保留在塊裡。
+
+   天數很少時百分位法本身也會低估寬度——少於 BOOT_MIN_DAYS 不估，
+   少於 WEAK_DAYS 標示證據薄弱。
+
+   亂數用固定種子：同一份資料每次重畫都要得到同一組數字。
+   否則切換檢視再切回來 CI 的小數點會跳，看起來像資料變了。 */
+const BOOT_B        = 2000;       // 重抽次數
+const BOOT_SEED     = 20260905;   // 固定種子
+const BOOT_MIN_DAYS = 3;          // 少於這個天數不估 CI，只給點估計
+const WEAK_DAYS     = 7;          // 少於這個天數標示證據薄弱（與兩測點差異面板一致）
+
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* 把「小時鍵 → 值」攤成「每天一列、24 格」，依台灣日期排序。缺的格是 NaN，不補值。
+   回傳 [{dk:"YYYY-MM-DD", weekend, v:Float64Array(24)}]。 */
+function dayRows(entries){
+  const rows = new Map();
+  for (const [hk, v] of entries){
+    const info = hourInfo(hk);
+    const dk = tpe(hk).toISOString().slice(0,10);
+    let r = rows.get(dk);
+    if (!r){ r = {dk, weekend: info.weekend, v: new Float64Array(24).fill(NaN)}; rows.set(dk, r); }
+    r.v[info.hour] = v;
+  }
+  return [...rows.values()].sort((a, b) => a.dk < b.dk ? -1 : a.dk > b.dk ? 1 : 0);
+}
+
+const dayIndex = (dk, day0) => Math.round((Date.parse(dk + "T00:00:00Z") - day0)/864e5);
+
+/* 每小時的點估計與 95% CI，以及整段的點估計與 95% CI。
+   rows：dayRows() 的結果（整段，不要先篩）；pick(row)：只估哪些天（平日／假日），省略＝全部。
+   點估計：每小時＝被選到的各天該小時值的平均；整段＝所有有值的格的平均（與 describe() 一致）。
+   CI：moving-block bootstrap——在整段日曆上抽「連續 L 天」的塊，湊滿日曆長度，
+   重抽 BOOT_B 次後只對被選到的天算平均，取 2.5／97.5 百分位。缺資料的日子是空格，不補。 */
+function dayBlockBoot(rows, pick){
+  const sel = pick ? rows.filter(pick) : rows;
+  const D = sel.length;
+  const est = new Array(24).fill(NaN), lo = new Array(24).fill(NaN), hi = new Array(24).fill(NaN);
+  const nDays = new Array(24).fill(0), sum = new Array(24).fill(0);
+  let tSum = 0, tN = 0;
+  for (const r of sel)
+    for (let h = 0; h < 24; h++){
+      const v = r.v[h];
+      if (Number.isNaN(v)) continue;
+      sum[h] += v; nDays[h]++; tSum += v; tN++;
+    }
+  for (let h = 0; h < 24; h++) if (nDays[h]) est[h] = sum[h]/nDays[h];
+  const overall = {est: tN ? tSum/tN : NaN, lo: NaN, hi: NaN};
+  const out = {D, est, lo, hi, nDays, overall, booted: false, L: NaN, N: 0};
+  if (D < BOOT_MIN_DAYS) return out;
+
+  // 日曆：整段區間（不只被選到的那一組），沒資料或沒被選到的日子是空格
+  const day0 = Date.parse(rows[0].dk + "T00:00:00Z");
+  const N = dayIndex(rows[rows.length - 1].dk, day0) + 1;
+  const cal = new Array(N).fill(null);
+  for (const r of sel) cal[dayIndex(r.dk, day0)] = r.v;
+  const L = Math.max(1, Math.round(Math.cbrt(N)));
+  const nb = Math.ceil(N/L), starts = N - L + 1;
+  out.L = L; out.N = N;
+
+  const rnd = mulberry32(BOOT_SEED);
+  const reps = Array.from({length:24}, () => new Float64Array(BOOT_B));
+  const repAll = new Float64Array(BOOT_B);
+  const s = new Float64Array(24), c = new Float64Array(24);
+  for (let b = 0; b < BOOT_B; b++){
+    s.fill(0); c.fill(0);
+    let S = 0, C = 0, taken = 0;
+    for (let k = 0; k < nb && taken < N; k++){
+      const s0 = Math.floor(rnd()*starts);
+      for (let j = 0; j < L && taken < N; j++, taken++){
+        const r = cal[s0 + j];
+        if (!r) continue;
+        for (let h = 0; h < 24; h++){
+          const v = r[h];
+          if (v === v){ s[h] += v; c[h]++; S += v; C++; }   // v === v：排除 NaN
+        }
+      }
+    }
+    for (let h = 0; h < 24; h++) reps[h][b] = c[h] ? s[h]/c[h] : NaN;
+    repAll[b] = C ? S/C : NaN;
+  }
+  const pct = arr => {
+    const a = Array.from(arr).filter(Number.isFinite).sort((x,y) => x-y);
+    return a.length ? [quantile(a, .025), quantile(a, .975)] : [NaN, NaN];
+  };
+  // 單一小時只有幾天有值時，那一格的區間沒有意義，跟整體用同一個門檻
+  for (let h = 0; h < 24; h++) if (nDays[h] >= BOOT_MIN_DAYS) [lo[h], hi[h]] = pct(reps[h]);
+  [overall.lo, overall.hi] = pct(repAll);
+  out.booted = true;
+  return out;
+}
+
+/* 時段剖面圖：x＝台灣時間 0–24 時（每格畫在該小時的中點），每組一條線＋95% CI 陰影。
+   groups: [{label, color, dash, ...dayBlockBoot() 的結果}]
+   opt.zero：差值圖要把 0 放進 y 軸並畫「無差異」線。
+   缺的小時一律斷線，不內插（原則 2）。 */
+function profileSvg(groups, opt){
+  const narrow = window.innerWidth < 620;
+  const W = narrow ? 380 : 900, H = narrow ? 250 : 230;
+  const ML = narrow ? 36 : 50, MR = narrow ? 10 : 14, MT = 14, MB = narrow ? 26 : 30;
+  const vals = [];
+  for (const g of groups) for (let h = 0; h < 24; h++)
+    for (const v of [g.est[h], g.lo[h], g.hi[h]]) if (Number.isFinite(v)) vals.push(v);
+  if (!vals.length) return "";
+  const ex = extent(vals);
+  let yLo, yHi;
+  if (opt.zero){
+    const lo0 = Math.min(0, ex.lo), hi0 = Math.max(0, ex.hi), pad = ((hi0 - lo0) || 1)*0.1;
+    yLo = lo0 - pad; yHi = hi0 + pad;
+  } else if (ex.lo >= 0){
+    yLo = 0; yHi = niceCeil(ex.hi*1.08) || 1;
+  } else {
+    const pad = ((ex.hi - ex.lo) || 1)*0.1;
+    yLo = ex.lo - pad; yHi = ex.hi + pad;          // 溫度之類可為負的量
+  }
+  const X = h => ML + h/24*(W - ML - MR);
+  const Y = v => MT + (yHi - v)/((yHi - yLo) || 1)*(H - MT - MB);
+  const dec = (yHi - yLo) >= 20 ? 0 : 1;
+
+  let out = "";
+  // 尖峰底色（與 hourInfo().peak、分層統計同一個定義）
+  for (const [a, b] of [[7,10],[17,20]])
+    out += `<rect x="${X(a).toFixed(1)}" y="${MT}" width="${(X(b)-X(a)).toFixed(1)}" height="${H-MT-MB}" fill="#EDF2EF"/>` +
+           `<text class="axis-lbl" x="${((X(a)+X(b))/2).toFixed(1)}" y="${MT+10}" text-anchor="middle">尖峰</text>`;
+  for (const t of niceTicks(yLo, yHi)){
+    const y = Y(t.v);
+    out += `<line class="gridline" x1="${ML}" x2="${W-MR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>` +
+           `<text class="axis-lbl" x="${ML-6}" y="${(y+3).toFixed(1)}" text-anchor="end">${t.txt}</text>`;
+  }
+  for (let h = 0; h <= 24; h += 3)
+    out += `<text class="axis-lbl" x="${X(h).toFixed(1)}" y="${H-MB+14}" text-anchor="middle">${String(h).padStart(2,"0")}</text>`;
+  if (opt.zero)
+    out += `<line x1="${ML}" x2="${W-MR}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#8A9B96" stroke-width="1.1" stroke-dasharray="3 3"/>` +
+           `<text class="axis-lbl" x="${ML+4}" y="${(Y(0)-4).toFixed(1)}" fill="#8A9B96">無差異</text>`;
+
+  // 連續有值的小時才連成一段；中間缺一格就斷開
+  const runs = ok => {
+    const segs = []; let cur = [];
+    for (let h = 0; h < 24; h++){ if (ok(h)) cur.push(h); else if (cur.length){ segs.push(cur); cur = []; } }
+    if (cur.length) segs.push(cur);
+    return segs;
+  };
+  for (const g of groups){
+    for (const seg of runs(h => Number.isFinite(g.lo[h]) && Number.isFinite(g.hi[h]))){
+      const up = seg.map(h => `${X(h+.5).toFixed(1)},${Y(g.hi[h]).toFixed(1)}`);
+      const dn = seg.slice().reverse().map(h => `${X(h+.5).toFixed(1)},${Y(g.lo[h]).toFixed(1)}`);
+      // 只有一格時畫成一小段垂直帶，否則 polygon 退化成一條看不見的線
+      if (seg.length === 1){
+        const h = seg[0];
+        out += `<rect x="${(X(h+.5)-3).toFixed(1)}" y="${Y(g.hi[h]).toFixed(1)}" width="6" height="${
+          Math.max(1, Y(g.lo[h]) - Y(g.hi[h])).toFixed(1)}" fill="${g.color}" opacity=".16"/>`;
+      } else {
+        out += `<polygon points="${up.concat(dn).join(" ")}" fill="${g.color}" opacity=".16" class="ciband"/>`;
+      }
+    }
+  }
+  for (const g of groups){
+    for (const seg of runs(h => Number.isFinite(g.est[h]))){
+      const d = seg.map((h,i) => `${i ? "L" : "M"}${X(h+.5).toFixed(1)},${Y(g.est[h]).toFixed(1)}`).join("");
+      out += `<path d="${d}" fill="none" stroke="${g.color}" stroke-width="2"${
+        g.dash ? ` stroke-dasharray="${g.dash}"` : ""} stroke-linejoin="round"/>`;
+    }
+    for (let h = 0; h < 24; h++){
+      if (!Number.isFinite(g.est[h])) continue;
+      const ci = Number.isFinite(g.lo[h]) ? `，95% CI ${g.lo[h].toFixed(dec+1)}–${g.hi[h].toFixed(dec+1)}` : "，天數不足不估 CI";
+      out += `<circle cx="${X(h+.5).toFixed(1)}" cy="${Y(g.est[h]).toFixed(1)}" r="2.3" fill="#fff" stroke="${g.color}" stroke-width="1.3">` +
+             `<title>${escHtml(g.label)} ${String(h).padStart(2,"0")} 時：${g.est[h].toFixed(dec+1)}${ci}（${g.nDays[h]} 天）</title></circle>`;
+    }
+  }
+  if (opt.yLabel)
+    out += `<text class="axis-lbl" transform="rotate(-90 12 ${(MT+H-MB)/2})" x="12" y="${(MT+H-MB)/2}" text-anchor="middle">${escHtml(opt.yLabel)}</text>`;
+  out += `<text class="axis-lbl" x="${(ML+W-MR)/2}" y="${H-4}" text-anchor="middle">台灣時間（時）</text>`;
+  return `<div class="chartbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escHtml(opt.aria || "")}">${out}</svg></div>`;
+}
+
+/* 圖例：線型（實線／虛線）比色塊更能分辨兩組，且不依賴顏色 */
+function profileKey(groups, unitTxt){
+  return `<p class="hint" style="margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px 14px">` + groups.map(g =>
+    `<span><svg viewBox="0 0 24 8" style="display:inline-block;width:24px;height:8px;vertical-align:middle;margin-right:4px">` +
+    `<line x1="0" y1="4" x2="24" y2="4" stroke="${g.color}" stroke-width="2"${g.dash ? ` stroke-dasharray="${g.dash}"` : ""}/></svg>` +
+    `${escHtml(g.label)}（${g.D} 天${g.booted ? "" : "，不估 CI"}）</span>`).join("") +
+    (groups.some(g => g.booted) ? `<span>CI 塊長 ${groups.find(g => g.booted).L} 天</span>` : "") +
+    (unitTxt ? `<span>單位 ${escHtml(unitTxt)}</span>` : "") + `</p>`;
+}
+
+/* 給螢幕閱讀器的一句話摘要：各組最高的時段 */
+function profileSummary(groups, unit){
+  return groups.map(g => {
+    let best = -1;
+    for (let h = 0; h < 24; h++) if (Number.isFinite(g.est[h]) && (best < 0 || g.est[h] > g.est[best])) best = h;
+    return best < 0 ? `${g.label}無資料` : `${g.label}（${g.D} 天）最高在 ${best} 時，${g.est[best].toFixed(1)} ${unit}`;
+  }).join("；");
+}
+
+/* 天數不足／證據薄弱的說明，兩個面板共用同一套措辭 */
+function weakNotes(groups){
+  return groups.map(g =>
+      g.D === 0 ? ""
+    : !g.booted ? `${g.label}只有 ${g.D} 天，少於 ${BOOT_MIN_DAYS} 天不估信賴區間，只畫平均。`
+    : g.D < WEAK_DAYS ? `${g.label}只有 ${g.D} 天，證據薄弱，區間本身也不可靠。`
+    : "").filter(Boolean).join("");
+}
+
+function renderProfile(){
+  const box = $("profile"), pm = focusParam();
+  const L = live().filter(d => d.param === pm);
+  $("profileMeta").textContent = L.length ? pm + " · 平日 vs 假日 · 95% CI" : "平日 vs 假日 · 95% CI";
+  if (!L.length){ box.innerHTML = '<p class="hint" style="margin:0">尚無資料。</p>'; return; }
+  // 指定單日時只剩一天：沒有跨日變異可估，畫出來的「區間」會是假的
+  if (viewDay){
+    box.innerHTML = `<p class="hint" style="margin:0">目前指定了單一日期（${escHtml(viewDay)}），只有一天，沒有跨日變異可估。` +
+      `要看剖面與信賴區間，請把「指定日期」切回「全部」，或改用多日的檢視區間。</p>`;
+    return;
+  }
+  box.innerHTML = L.map((d, i) => {
+    const {map, dropped} = hourlyMap(d);
+    const rows = dayRows(map);
+    const groups = [
+      {label:"平日", color:colorOf(d.station), dash:"",    ...dayBlockBoot(rows, r => !r.weekend)},
+      {label:"假日", color:"#3D4B48",          dash:"5 4", ...dayBlockBoot(rows, r =>  r.weekend)}
+    ].filter(g => g.D > 0);
+    const head = `<p style="font-family:var(--mono);font-size:11px;color:var(--ink-2);margin:${i ? "18px" : "0"} 0 4px">
+        <span class="swatch" style="background:${colorOf(d.station)}"></span>${escHtml(stationLabel(d.station))}
+        <span class="badge ${d.station.src}">${SOURCES[d.station.src].badge}</span> · ${escHtml(d.param)}
+        ${dropped ? `<span style="color:var(--warn)"> · 排除 ${dropped} 個低樣本小時</span>` : ""}</p>`;
+    const weak = weakNotes(groups);
+    return head +
+      profileSvg(groups, {yLabel: `${d.param}（${d.unit}）`,
+        aria: `${stationLabel(d.station)} ${d.param} 時段剖面：${profileSummary(groups, d.unit)}`}) +
+      profileKey(groups) +
+      (weak ? `<p class="hint" style="color:var(--warn);margin:2px 0 0">${weak}</p>` : "");
+  }).join("");
+}
+
 /* ===================== 測站落點與溯源 =====================
 
    為什麼需要這個面板：使用者問「有沒有機制可以確認資料撈得對不對」。
@@ -2837,7 +3148,14 @@ function renderBias(){
 
       const diffs = pairs.map(p => p.micro - p.nat);
       const st = describe(diffs);
-      const se = st.sd/Math.sqrt(st.n);
+      /* 平均差值的 CI 改用以連續日曆日為塊的 moving-block bootstrap（下一輪必修第 2 項）。
+         原本是 mean ± 1.96·SD/√n，n 是配對小時數——逐時差值有強自相關，
+         同一天的 24 個小時不是 24 個獨立樣本，那個區間必然過窄。 */
+      const diffMap = new Map(pairs.map(p => [p.hk, p.micro - p.nat]));
+      const bAll = dayBlockBoot(dayRows(diffMap));
+      const ciCell = bAll.booted
+        ? `${fmt(bAll.overall.lo)} – ${fmt(bAll.overall.hi)}`
+        : `—（只有 ${bAll.D} 天，不估）`;
       const loLo = st.mean - 1.96*st.sd, loHi = st.mean + 1.96*st.sd;
       const mae = diffs.reduce((a,b) => a + Math.abs(b), 0)/st.n;
       const rmse = Math.sqrt(diffs.reduce((a,b) => a + b*b, 0)/st.n);
@@ -2846,9 +3164,9 @@ function renderBias(){
 
       html += head + farNote +
         `<table><tbody>
-          <tr><th>配對小時 n</th><th>平均差值（微型−國家）</th><th>平均差值 95% CI</th><th>MAE</th><th>RMSE</th><th>Pearson r<sup>※</sup></th></tr>
+          <tr><th>配對小時 n</th><th>平均差值（微型−國家）</th><th>平均差值 95% CI<br><span style="font-weight:400;text-transform:none;letter-spacing:0">連續日 block bootstrap</span></th><th>MAE</th><th>RMSE</th><th>Pearson r<sup>※</sup></th></tr>
           <tr><td>${st.n}</td><td>${st.mean >= 0 ? "+" : ""}${fmt(st.mean)} ${escHtml(d.unit)}（相對 ${
-            fmt(st.mean/natMean*100, 0)}%）</td><td>${fmt(st.mean-1.96*se)} – ${fmt(st.mean+1.96*se)}</td>
+            fmt(st.mean/natMean*100, 0)}%）</td><td>${ciCell}</td>
             <td>${fmt(mae)}</td><td>${fmt(rmse)}</td><td>${fmt(r, 3)}</td></tr>
           <tr><th>差值 SD</th><th colspan="2">Bland–Altman 一致性界限（平均差值 ± 1.96 SD）</th><th colspan="3">配對涵蓋</th></tr>
           <tr><td>${fmt(st.sd)}</td><td colspan="2">${fmt(loLo)} – ${fmt(loHi)} ${escHtml(d.unit)}</td>
@@ -2856,13 +3174,17 @@ function renderBias(){
               new Date(pairs[pairs.length-1].hk + 8*3600e3).toISOString().slice(5,16).replace("T"," ")}
               ${A.dropped ? "· 微型排除 " + A.dropped + " 低樣本小時" : ""}</td></tr>
         </tbody></table>` +
+        diffProfile(diffMap, d) +
         blandAltman(pairs, d, ref) +
         rhStrata(pairs, d);
 
-      const dayCount = new Set(pairs.map(p => taipeiParts(p.hk).dayKey)).size;
+      const dayCount = bAll.D;
       html += `<p class="hint" style="margin-top:4px">配對涵蓋 <strong>${dayCount} 天</strong>／${st.n} 個小時。
-        逐時 PM2.5 有很強的自相關，<strong>有效獨立樣本接近「天數」而不是「小時數」</strong>，
-        所以上面的 95% CI 會偏窄。</p>`;
+        逐時濃度有很強的自相關，<strong>有效獨立樣本接近「天數」而不是「小時數」</strong>，
+        所以平均差值與逐時差值曲線的 95% CI 用 moving-block bootstrap：以連續 ${
+          Number.isFinite(bAll.L) ? bAll.L : "—"} 個日曆日為一塊重抽 ${BOOT_B.toLocaleString()} 次（百分位法、固定亂數種子）。
+        <strong>區間仍然偏窄</strong>：以實測日平均自相關（約 0.47）模擬，名目 95% 在 30 天時實際約涵蓋 8 成。
+        MAE、RMSE、Pearson r 沒有附 CI。</p>`;
       if (dayCount < 7 || st.n < 24)
         html += `<p class="hint" style="color:var(--warn);margin-top:2px">
           只涵蓋 ${dayCount} 天（${st.n} 個小時），證據薄弱，一致性界限與相關係數的不確定性很大，別當定論。</p>`;
@@ -2880,11 +3202,34 @@ function renderBias(){
     <sup>※</sup> <strong>Pearson r 是相關性，不是一致性。</strong>兩台儀器可以 r = 0.99 卻系統性差一倍，
     r 高不代表兩者的值可以互換，只代表一起漲跌。要看一致性請看上面的一致性界限。</p>
     <p class="hint" style="margin-top:6px;color:var(--warn)">
-    <strong>方法學上尚未修完的部分</strong>：95% CI 仍以「小時」當獨立樣本計算，逐時濃度有強自相關，
-    區間會偏窄（正確做法是以「日」為 block 的 bootstrap）；一致性界限固定用 ±1.96 SD，
+    <strong>方法學上尚未修完的部分</strong>：一致性界限固定用 ±1.96 SD，
     若差值離散度隨濃度放大則低濃度過寬、高濃度過窄；Bland–Altman 的 x 軸目前用兩者平均，
-    當一方是參考標準時 Krouwer 建議改用參考值本身。<strong>在這幾項修好之前，這個面板的數字不要用於結論。</strong></p>`;
+    當一方是參考標準時 Krouwer 建議改用參考值本身。
+    <strong>在這兩項修好之前，一致性界限與 Bland–Altman 圖不要用於結論。</strong>
+    平均差值與逐時差值曲線的 CI 已改為以連續日為塊的 moving-block bootstrap（仍偏窄，見上），
+    但它們描述的仍然只是「兩個測點之間的差異」——不是儀器偏差。</p>`;
   box.innerHTML = html;
+}
+
+/* 逐時差值曲線（微型 − 國家），平日與假日分開。
+   一個總平均看不出時間結構：差值若只在平日尖峰放大，是微型那一側有近場源的線索；
+   若全天大致平移，比較像區域背景或儀器差異。兩站不是並置時兩者都混著空間梯度，
+   所以文案只能說「線索」，不能說「證明」。 */
+function diffProfile(diffMap, d){
+  const rows = dayRows(diffMap);
+  const groups = [
+    {label:"平日", color:colorOf(d.station), dash:"",    ...dayBlockBoot(rows, r => !r.weekend)},
+    {label:"假日", color:"#3D4B48",          dash:"5 4", ...dayBlockBoot(rows, r =>  r.weekend)}
+  ].filter(g => g.D > 0);
+  if (!groups.length) return "";
+  const weak = weakNotes(groups);
+  return `<p style="font-family:var(--mono);font-size:11px;color:var(--ink-2);margin:14px 0 2px">逐時差值（微型 − 國家）· 平日 vs 假日 · 95% CI</p>` +
+    profileSvg(groups, {zero: true, yLabel: `差值（${d.unit}）`,
+      aria: `逐時差值（微型減國家）：${profileSummary(groups, d.unit)}`}) +
+    profileKey(groups) +
+    (weak ? `<p class="hint" style="color:var(--warn);margin:2px 0 0">${weak}</p>` : "") +
+    `<p class="hint" style="margin:2px 0 0">讀法：差值只在<strong>平日尖峰</strong>放大、假日沒有，是微型那一側有近場源（例如車流）的<strong>線索</strong>；
+      全天大致平移，比較像區域背景或儀器差異。兩站不是並置時，兩種解讀都混著空間濃度梯度，只能當線索，不能當結論。</p>`;
 }
 
 /* Bland–Altman：x = 兩者平均，y = 差值 */
@@ -2898,7 +3243,9 @@ function blandAltman(pairs, d, ref){
   const xe = extent(xs); const x0 = xe.lo, x1 = xe.hi;
   // y 軸涵蓋所有差值、兩條一致性界限與 0，不做對稱以免浪費半張圖
   const loLo = st.mean - 1.96*st.sd, loHi = st.mean + 1.96*st.sd;
-  const yLo0 = Math.min(0, ...ys, loLo), yHi0 = Math.max(0, ...ys, loHi);
+  // 不用 Math.min(...ys)：30 天的配對小時數上千，展開成引數有引擎相依的上限
+  const ye = extent(ys);
+  const yLo0 = Math.min(0, ye.lo, loLo), yHi0 = Math.max(0, ye.hi, loHi);
   const pad = ((yHi0 - yLo0) || 1) * 0.12;
   const yLo = yLo0 - pad, yHi = yHi0 + pad;
   const X = v => ML + (v-x0)/((x1-x0) || 1)*(W-ML-MR);
@@ -2906,10 +3253,10 @@ function blandAltman(pairs, d, ref){
   const c = colorOf(d.station);
 
   let out = "";
-  for (let i = 0; i <= 4; i++){
-    const v = yHi - i*(yHi-yLo)/4, y = Y(v);
+  for (const t of niceTicks(yLo, yHi)){
+    const y = Y(t.v);
     out += `<line class="gridline" x1="${ML}" x2="${W-MR}" y1="${y}" y2="${y}"/>` +
-           `<text class="axis-lbl" x="${ML-6}" y="${y+3}" text-anchor="end">${v.toFixed(1)}</text>`;
+           `<text class="axis-lbl" x="${ML-6}" y="${y+3}" text-anchor="end">${t.txt}</text>`;
   }
   for (let i = 0; i <= 4; i++){
     const v = x0 + (x1-x0)*i/4;
