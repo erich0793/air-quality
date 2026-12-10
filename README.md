@@ -31,6 +31,7 @@
 | `.github/workflows/api-append.yml` | 每 30 分鐘把 API 即時值併進歷史檔。**2026-09-01 起是唯一的資料來源** |
 | `data/` | 上面兩個 workflow 的產出，網頁以同源方式讀取 |
 | `worker.js` | Cloudflare Worker CORS proxy，**只有被 CORS 擋下時才需要** |
+| `tests/` | Playwright 測試，`tests/run.sh` 跑全部（不屬於網站本身，說明見 `tests/README.md`） |
 | `README.md` | 本說明 |
 
 ---

@@ -25,6 +25,7 @@
 | `.github/workflows/api-append.yml` | **每 30 分鐘**把 API 的滾動視窗併進 CSV。2026-09-01 起這是**唯一**的資料來源（站方停止產出日檔）。追蹤 `13580653094`、`13554800308`（後者 2026-09-07 加入） |
 | `data/` | 上面兩個 workflow 的產出，網頁以同源方式讀取（`_hist_days.json` 是抓取帳本，網頁不讀） |
 | `worker.js` | Cloudflare Worker CORS proxy，備援用，尚未部署（目前三個來源都不需要） |
+| `tests/` | Playwright 測試（2026-12-10 起進 repo）。`tests/run.sh` 跑全部，說明與缺口見 `tests/README.md` |
 | `README.md` | 部署與使用說明 |
 
 部署目標：GitHub Pages（純靜態，無 build step；`data/` 是 workflow 的產出，不是 build）。
@@ -312,8 +313,12 @@ IQAir／WAQI、環境部開放資料。除 openair（讀原始碼）外，其餘
    | 名目 95% 的實際覆蓋率 | 30 天 φ=0 | 30 天 φ=0.47 | 90 天 φ=0 | 90 天 φ=0.47 |
    |---|---|---|---|---|
    | 舊做法 ±1.96·SD/√n | 33% | 17% | 26% | 20% |
-   | 單日為塊 | 91% | 約 72% | 96% | 約 72% |
+   | 單日為塊 | 91% | 73% | 96% | 73% |
    | **連續日 MBB（採用）** | **91%** | **79%** | **93%** | **87%** |
+
+   出處：「舊做法」與「連續日 MBB」兩列來自 `tests/bootstrap.test.js`（跑頁面裡真正的 `dayBlockBoot()`）；
+   「單日為塊」來自 `tests/sim/block_length.js` 的 L1 欄（同一個模型、各自的亂數）。
+   每格是 200～300 次模擬，蒙地卡羅誤差約 ±2～3 個百分點，比較時看量級，不要看個位數。
 
    **仍然偏窄**，UI 上寫了數字（「30 天約涵蓋 8 成、90 天約 87%」），不能只寫「略窄」。
    短區間加上天氣持續性，任何塊長都救不到 95%——那是資訊量本身不夠，不是方法選錯。
@@ -351,6 +356,14 @@ IQAir／WAQI、環境部開放資料。除 openair（讀原始碼）外，其餘
 - **單檔、零依賴**：`index.html` 內含全部 HTML/CSS/JS，不引入框架、不用 npm、不需要 build step。
   維持這個特性，因為部署目標是 GitHub Pages 且要能離線開啟檢視。
   （`data/` 是 workflow 的產出，不是 build step；抓不到就靜默略過，頁面照樣能開。）
+- **測試放 `tests/`，不要只放在 scratchpad**：改了 `index.html` 就跑 `tests/run.sh`（約 1 分鐘；
+  `SKIP_SIM=1` 可略過覆蓋率模擬）。2026-09 以前那套 154 項的回歸測試只放在雲端容器的暫存區，
+  容器回收時整套消失——**這是會真的發生的事**。新功能就在 `tests/` 補一個 `*.test.js`，
+  共用的伺服器、模擬回應、計分在 `tests/helpers/harness.js`（**不要取名 `lib/`、`build/`、`dist/`**：
+  `.gitignore` 是 Python 範本，會整個忽略這些目錄——2026-12-10 就差點把 `tests/lib/` 漏掉沒提交，
+  是從乾淨 clone 跑測試才發現；**新增檔案後要確認 `git status` 真的有列出來**）。repo **不加 `package.json`**：
+  測試需要的 Playwright 裝在跑測試的機器上，`index.html` 維持零依賴。
+  模擬回應是合成的，通過測試**不等於驗證了真實 API**，回報時要照「回報格式」講明。
 - **`scripts/hist_extract.py` 只用 Python 標準函式庫**，不裝任何套件（runner 內建的 python3 即可）。
 - **history 檔的測項代碼一定要先 `--probe`**：站方對不存在的檔名回 **HTTP 200 ＋ HTML 錯誤頁**
   而不是 404，代碼猜錯會靜默抓到錯的東西。實測只有 `humidity`、`pm25`、`temperature` 三個。

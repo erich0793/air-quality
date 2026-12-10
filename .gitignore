@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 測試的截圖輸出（tests/README.md）
+tests/out/
