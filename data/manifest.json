@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-24T03:07:31.567195Z",
+ "generated": "2026-12-24T10:51:19.583810Z",
  "source": "history.colife.org.tw（環境部_智慧城鄉空品微型感測器）",
  "note": "time_utc 為 UTC；本檔由 scripts/hist_extract.py 產生",
  "source_tz": "taipei",
@@ -17,8 +17,8 @@
     "Relative humidity"
    ],
    "first": "2026-09-07T08:00:48Z",
-   "last": "2026-12-24T03:05:08Z",
-   "rows": 64516
+   "last": "2026-12-24T10:48:08Z",
+   "rows": 64802
   },
   "13580653094": {
    "months": [
@@ -33,8 +33,8 @@
     "Relative humidity"
    ],
    "first": "2026-08-07T16:00:29Z",
-   "last": "2026-12-24T03:05:17Z",
-   "rows": 107801
+   "last": "2026-12-24T10:48:17Z",
+   "rows": 108086
   }
  }
 }
